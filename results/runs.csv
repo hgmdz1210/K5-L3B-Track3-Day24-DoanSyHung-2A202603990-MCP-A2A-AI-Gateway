@@ -2,3 +2,7 @@ at,note,solver,workflow_sha,cases,requests,server_calls,cache_hits,retries,failu
 2026-12-10T10:00:09Z,dev,workflow.solve_case,ddfa8d0d4412,100,100,100,0,0,0,0
 2026-12-10T10:01:47Z,dev,workflow.solve_case,63e6be305f52,100,361,361,0,0,0,0
 2026-12-10T10:02:03Z,dev,workflow.solve_case,dfaa870b3b3f,100,361,361,0,0,0,0
+2026-12-10T10:11:42Z,fault=0,workflow.solve_case,dfaa870b3b3f,100,361,361,0,0,0,0
+2026-12-10T10:12:38Z,fault=0.05,workflow.solve_case,dfaa870b3b3f,100,361,382,0,21,0,0
+2026-12-10T10:14:58Z,fault=0.2,workflow.solve_case,dfaa870b3b3f,100,358,437,0,79,3,0
+2026-12-10T10:16:03Z,final,workflow.solve_case,dfaa870b3b3f,100,361,361,0,0,0,0
