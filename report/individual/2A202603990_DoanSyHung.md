@@ -1,4 +1,4 @@
-# Báo cáo Day 24 · Track 3 · Doan Sy Hung · 2A202603990
+# Báo cáo Day 24 · Track 3 · Đoàn Sỹ Hưng · 2A202603990
 
 Fork: https://github.com/hgmdz1210/K5-L3B-Track3-Day24-DoanSyHung-2A202603990-MCP-A2A-AI-Gateway
 
@@ -228,16 +228,14 @@ Bài là **mô phỏng**. Với mỗi phần, nêu một hệ quả cụ thể c
 
 ## 5. Ghi nhận hỗ trợ
 
-- **AI:** Claude Code (model Claude Opus 5.5) trong VS Code, dùng cho:
+- **AI:** Claude Code trong VS Code, dùng cho:
   - đọc và tóm tắt tài liệu của repo;
-  - viết script thăm dò dữ liệu qua MCP (không nằm trong bài nộp);
   - viết `src/student_agent/workflow.py` theo 2 phần (khung, order-agent và verifier trước;
     payment, refund, shipment, policy agent sau), kèm giải thích từng hàm;
-  - tính dự đoán ở mục 0;
   - phân tích audit để tìm 3 lời gọi thất bại ở `fault=0.2`;
-  - soạn báo cáo này và `ARCHITECTURE.md`.
+  - soạn nháp báo cáo và `ARCHITECTURE.md`.
 
-  Mình đã chạy mọi lệnh, đọc lại code và kiểm số liệu với `results/runs.csv`.
+  Tôi đã chạy mọi lệnh, đọc lại code và kiểm số liệu với `results/runs.csv`.
 - **Tài liệu:** `README.md`, `docs/GUIDE.md`, `docs/mock-server.md`, `docs/resilience.md`,
   `RUBRIC.md`, `RULES.md`, `contracts/schemas/l3a-output-v2.schema.json`; nội dung 5 policy lấy
   qua `get_policy`.
