@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Day 24 · AG-UI · điều tra khiếu nại</title>
+<style>
+  :root { --ink:#1b2430; --muted:#5b6675; --line:#dde3ea; --soft:#f5f7fa; --accent:#2e548a;
+          --ok:#1f7a4d; --warn:#a15c00; --bad:#b42318; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink);
+         background:#eef1f5; height:100vh; display:flex; flex-direction:column; }
+  header { padding:10px 16px; background:#fff; border-bottom:1px solid var(--line);
+           display:flex; gap:16px; align-items:baseline; }
+  header h1 { font-size:16px; margin:0; }
+  header span { color:var(--muted); font-size:12px; }
+  .panes { flex:1; display:grid; grid-template-columns: 3fr 2fr; gap:12px; padding:12px; min-height:0; }
+  .pane { background:#fff; border:1px solid var(--line); border-radius:8px; display:flex;
+          flex-direction:column; min-height:0; }
+  .pane h2 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted);
+             margin:0; padding:10px 12px; border-bottom:1px solid var(--line); }
+  .bar { display:flex; gap:8px; padding:10px 12px; align-items:center; flex-wrap:wrap;
+         border-bottom:1px solid var(--line); }
+  input, button { font:inherit; padding:6px 9px; border:1px solid var(--line); border-radius:6px; }
+  button { background:var(--accent); color:#fff; border-color:var(--accent); cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  .scroll { overflow:auto; flex:1; min-height:0; padding:8px 12px; }
+  .badge { display:inline-block; padding:1px 7px; border-radius:999px; font-size:12px;
+           border:1px solid var(--line); background:var(--soft); }
+  .badge.running { color:var(--warn); } .badge.done { color:var(--ok); } .badge.error { color:var(--bad); }
+  .step { color:var(--muted); font-size:12px; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th, td { text-align:left; padding:3px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; position:sticky; top:0; background:#fff; }
+  code { font:11.5px ui-monospace, Consolas, monospace; word-break:break-all; }
+  .retry { color:var(--warn); font-weight:600; }
+  .fail { color:var(--bad); font-weight:600; }
+  .split { display:grid; grid-template-rows: auto 1fr; min-height:0; flex:1; }
+  #summary { padding:8px 12px; border-bottom:1px solid var(--line); min-height:2.2em; }
+  .msg { margin:6px 0; padding:8px 10px; border-radius:8px; max-width:92%; white-space:pre-wrap; }
+  .msg.user { background:#e7eefb; margin-left:auto; }
+  .msg.assistant { background:var(--soft); border:1px solid var(--line); }
+  .msg.error { background:#fff4f2; border:1px solid #f3c7c2; color:var(--bad); }
+  .hint { color:var(--muted); font-size:12px; padding:0 12px 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Điều tra khiếu nại · AG-UI</h1>
+  <span id="thread"></span>
+</header>
+<div class="panes">
+  <section class="pane">
+    <h2>Timeline điều tra</h2>
+    <div class="bar">
+      <input id="case" list="case-list" placeholder="L3A_MOCK_021" size="16">
+      <datalist id="case-list"></datalist>
+      <button id="run">Điều tra</button>
+      <span id="status" class="badge">chưa chạy</span>
+      <span id="step" class="step"></span>
+    </div>
+    <div id="summary" class="step">Chọn một case và bấm "Điều tra".</div>
+    <div class="split">
+      <div class="scroll" style="max-height:34vh">
+        <table><thead><tr><th>#</th><th>tool</th><th>args</th><th>evidence_ref</th><th>kết quả</th></tr></thead>
+          <tbody id="tools"></tbody></table>
+      </div>
+      <div class="scroll">
+        <table><thead><tr><th>thời gian</th><th>actor</th><th>event</th><th>target / tool</th><th>decision_code</th></tr></thead>
+          <tbody id="timeline"></tbody></table>
+      </div>
+    </div>
+  </section>
+  <section class="pane">
+    <h2>Chat về kết quả</h2>
+    <div id="chat" class="scroll"></div>
+    <div class="hint">Trả lời chỉ từ output đã có. Gợi ý: "hoàn bao nhiêu?", "ai chịu trách nhiệm?", "bằng chứng nào?"</div>
+    <div class="bar" style="border-top:1px solid var(--line); border-bottom:0">
+      <input id="question" placeholder="Hỏi về case vừa điều tra…" style="flex:1">
+      <button id="ask">Gửi</button>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const threadId = "thread_" + crypto.randomUUID();
+  const messages = [];
+  let state = {};
+  let busy = false;
+  const toolRows = new Map();
+  let currentMessage = null;
+  $("thread").textContent = "threadId " + threadId;
+
+  // ---- JSON Patch: add / replace / remove (đủ cho STATE_DELTA của backend) --------
+  function applyPatch(doc, ops) {
+    doc = structuredClone(doc);
+    for (const op of ops) {
+      const parts = op.path.split("/").slice(1).map((p) => p.replace(/~1/g, "/").replace(/~0/g, "~"));
+      if (parts.length === 0) { doc = structuredClone(op.value); continue; }
+      let parent = doc;
+      for (const p of parts.slice(0, -1)) parent = parent[Array.isArray(parent) ? Number(p) : p];
+      const last = parts[parts.length - 1];
+      if (Array.isArray(parent)) {
+        const i = last === "-" ? parent.length : Number(last);
+        if (op.op === "add") parent.splice(i, 0, structuredClone(op.value));
+        else if (op.op === "replace") parent[i] = structuredClone(op.value);
+        else if (op.op === "remove") parent.splice(i, 1);
+      } else if (op.op === "remove") delete parent[last];
+      else parent[last] = structuredClone(op.value);
+    }
+    return doc;
+  }
+
+  // ---- render (chỉ textContent) ------------------------------------------------------
+  function el(tag, text, cls) {
+    const n = document.createElement(tag);
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    if (cls) n.className = cls;
+    return n;
+  }
+  function cell(tr, text, cls, mono) {
+    const td = el("td", mono ? undefined : text, cls);
+    if (mono) td.appendChild(el("code", text));
+    tr.appendChild(td);
+    return td;
+  }
+  function setStatus(text, kind) { $("status").textContent = text; $("status").className = "badge " + (kind || ""); }
+
+  function renderState() {
+    const rows = (state.timeline || []).map((t) => {
+      const tr = el("tr");
+      cell(tr, (t.occurred_at || "").slice(11, 23));
+      cell(tr, t.actor); cell(tr, t.event_type);
+      cell(tr, t.target || t.tool_name || ""); cell(tr, t.decision_code || "");
+      return tr;
+    });
+    $("timeline").replaceChildren(...rows);
+    const out = state.output;
+    if (out) {
+      const a = out.assessment;
+      $("summary").textContent = out.case_id + " · " + a.primary_issue + " · " + a.case_status +
+        " · confidence " + a.confidence + " · hoàn " + out.financial_resolution.recommended_refund_brl +
+        " BRL · " + out.evidence_refs.length + " ref · retry " + (state.retries || 0);
+    }
+  }
+
+  function chatBubble(role, text) {
+    const b = el("div", text, "msg " + role);
+    $("chat").appendChild(b);
+    $("chat").scrollTop = $("chat").scrollHeight;
+    return b;
+  }
+
+  // ---- xử lý sự kiện AG-UI -------------------------------------------------------------
+  function handle(ev) {
+    switch (ev.type) {
+      case "RUN_STARTED": break;
+      case "STATE_SNAPSHOT":
+        state = ev.snapshot; toolRows.clear(); $("tools").replaceChildren();
+        $("summary").textContent = "Đang điều tra " + state.case_id + "…";
+        setStatus("đang chạy", "running"); renderState(); break;
+      case "STATE_DELTA":
+        state = applyPatch(state, ev.delta); renderState();
+        if (state.status === "done") setStatus("xong", "done");
+        break;
+      case "STEP_STARTED": $("step").textContent = "▶ " + ev.stepName; break;
+      case "STEP_FINISHED": $("step").textContent = "✓ " + ev.stepName; break;
+      case "TOOL_CALL_START": {
+        const tr = el("tr");
+        cell(tr, toolRows.size + 1); cell(tr, ev.toolCallName);
+        const args = cell(tr, "", null, false); const ref = cell(tr, "…"); const res = cell(tr, "đang gọi");
+        toolRows.set(ev.toolCallId, { args, ref, res, argText: "" });
+        $("tools").appendChild(tr); break;
+      }
+      case "TOOL_CALL_ARGS": {
+        const r = toolRows.get(ev.toolCallId); if (!r) break;
+        r.argText += ev.delta;
+        try { const a = JSON.parse(r.argText); delete a.case_id; r.args.textContent = Object.values(a).join(", "); }
+        catch { /* chờ đủ args */ }
+        break;
+      }
+      case "TOOL_CALL_END": break;
+      case "TOOL_CALL_RESULT": {
+        const r = toolRows.get(ev.toolCallId); if (!r) break;
+        const s = JSON.parse(ev.content);
+        r.ref.replaceChildren(el("code", s.evidence_ref || "—"));
+        let text = s.ok ? (s.found === false ? "found=false" : "ok") : "lỗi " + s.error_kind;
+        if (s.retries) text += " · retry " + s.retries;
+        r.res.textContent = text;
+        r.res.className = !s.ok ? "fail" : (s.retries ? "retry" : "");
+        break;
+      }
+      case "TEXT_MESSAGE_START": currentMessage = { id: ev.messageId, node: chatBubble("assistant", ""), text: "" }; break;
+      case "TEXT_MESSAGE_CONTENT":
+        if (currentMessage && currentMessage.id === ev.messageId) {
+          currentMessage.text += ev.delta; currentMessage.node.textContent = currentMessage.text;
+        }
+        break;
+      case "TEXT_MESSAGE_END":
+        if (currentMessage) messages.push({ id: currentMessage.id, role: "assistant", content: currentMessage.text });
+        currentMessage = null; break;
+      case "RUN_FINISHED": break;
+      case "RUN_ERROR":
+        setStatus("lỗi", "error");
+        chatBubble("error", "RUN_ERROR: " + ev.message); break;
+    }
+  }
+
+  // ---- POST RunAgentInput, đọc SSE từ ReadableStream ------------------------------------
+  async function runAgent(forwardedProps) {
+    busy = true; $("run").disabled = $("ask").disabled = true;
+    try {
+      const res = await fetch("/agent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
+        body: JSON.stringify({ threadId, runId: "run_" + crypto.randomUUID(), state, messages,
+                               tools: [], context: [], forwardedProps }),
+      });
+      if (!res.ok || !res.body) throw new Error("HTTP " + res.status);
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let cut;
+        while ((cut = buffer.indexOf("\n\n")) >= 0) {
+          const block = buffer.slice(0, cut); buffer = buffer.slice(cut + 2);
+          const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trimStart()).join("\n");
+          if (data) handle(JSON.parse(data));
+        }
+      }
+    } catch (err) { setStatus("lỗi", "error"); chatBubble("error", "Không kết nối được: " + err.message); }
+    finally { busy = false; $("run").disabled = $("ask").disabled = false; }
+  }
+
+  $("run").addEventListener("click", () => {
+    const caseId = $("case").value.trim().toUpperCase();
+    if (!/^[A-Z0-9][A-Z0-9_-]{2,63}$/.test(caseId) || busy) return;
+    messages.push({ id: "u_" + crypto.randomUUID(), role: "user", content: caseId });
+    chatBubble("user", "Điều tra " + caseId);
+    runAgent({ case_id: caseId });
+  });
+  function ask() {
+    const q = $("question").value.trim();
+    if (!q || busy) return;
+    $("question").value = "";
+    messages.push({ id: "u_" + crypto.randomUUID(), role: "user", content: q });
+    chatBubble("user", q);
+    runAgent({});
+  }
+  $("ask").addEventListener("click", ask);
+  $("question").addEventListener("keydown", (e) => { if (e.key === "Enter") ask(); });
+  $("case").addEventListener("keydown", (e) => { if (e.key === "Enter") $("run").click(); });
+
+  fetch("/cases").then((r) => r.json()).then((d) => {
+    $("case-list").replaceChildren(...d.case_ids.map((id) => { const o = el("option"); o.value = id; return o; }));
+  }).catch(() => {});
+})();
+</script>
+</body>
+</html>

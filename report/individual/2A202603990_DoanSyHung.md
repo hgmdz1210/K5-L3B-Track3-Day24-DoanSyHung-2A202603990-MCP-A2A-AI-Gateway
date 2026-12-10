@@ -291,5 +291,46 @@ iframe không co lại. Nguyên nhân là UI báo `size-changed` bằng `documen
 giá trị này không nhỏ hơn chiều cao iframe hiện tại. Đã đổi sang đo `<main>`. Ảnh 02–04 chụp
 trước khi sửa, nhưng phần nội dung trong ảnh không bị ảnh hưởng.
 
-Hỗ trợ: phần bonus cũng được viết cùng Claude Code (như mục 5). Ảnh demo được chụp bằng
+### AG-UI: timeline điều tra và chat theo thời gian thực
+
+Code ở [`advanced/agui/`](../../advanced/README.md#bài-2--ag-ui-timeline-điều-tra-và-chat-theo-thời-gian-thực):
+- `observing.py`: `ObservingGateway`, `ObservingTrace`;
+- `agent.py`: `CaseAgent`, chat bằng luật;
+- `app.py`: Starlette, `POST /agent` trả SSE;
+- `index.html`: hai khung, tự parse SSE và tự áp JSON Patch.
+
+App chạy **chính `solve_case`** của bài chính qua hai lớp bọc quan sát, không sửa
+`workflow.py`. Test ở [`advanced/tests/test_agui.py`](../../advanced/tests/test_agui.py):
+**7 passed**. Test chạy `solve_case` thật trên nguồn evidence giả trong bộ nhớ (ref `ev_TEST_`),
+không cần mock server.
+
+| Tiêu chí của đề | Bằng chứng |
+|---|---|
+| Một lần điều tra tuân thủ toàn bộ quy tắc thứ tự: `RUN_STARTED` đầu; đúng một `RUN_FINISHED`/`RUN_ERROR` ở cuối; `TEXT_MESSAGE` START → CONTENT+ → END cùng `messageId`; mỗi `toolCallId` đủ START, ARGS, END, RESULT; `STEP_*` khớp `stepName` | `test_investigation_follows_event_order_rules` (hàm `assert_order_rules` kiểm mọi quy tắc, dùng lại cho mọi test) |
+| Áp `STATE_SNAPSHOT` + mọi `STATE_DELTA` → `status="done"`, đúng `output.case_id`, timeline đủ 5 loại event bắt buộc | `test_snapshot_plus_deltas_rebuild_final_state` |
+| Câu hỏi tiếp theo trong cùng `threadId` được trả lời từ output vừa có | `test_follow_up_question_answered_from_output`: hoàn tiền, trách nhiệm, bằng chứng; thread khác thì không thấy output |
+| Solver ném lỗi thì stream kết thúc bằng `RUN_ERROR` | `test_solver_error_ends_with_run_error` (`NotImplementedError`), `test_unknown_case_is_run_error_not_hang` |
+| Demo `--fault-rate 0.05`: UI thấy tool call bị retry mà vẫn hoàn tất | `test_transient_failure_is_retried_and_visible`; ảnh 07 |
+| Endpoint HTTP trả `text/event-stream`, input sai trả 422 | `test_http_endpoint_streams_sse` |
+
+**Demo** (mock server riêng ở cổng 8011 với `--fault-rate 0.05`, audit ghi ra file riêng
+`audit-agui-demo.jsonl` để không đụng audit chấm bài; trace demo ghi ra
+`traces/agui-trace.jsonl`):
+- Điều tra `L3A_MOCK_021`: 5 lời gọi MCP. `get_shipment` gặp 1 lỗi 503 (audit demo: 11 dòng, 1
+  dòng `error`), gateway retry 1 lần rồi thành công. UI hiện "ok · retry 1", và lần điều tra vẫn
+  hoàn tất với cùng kết luận như lần `final`: `late_delivery_logistics`, hoàn 14,10 BRL,
+  confidence 0,8.
+- Chat hỏi tiếp 4 câu trong cùng `threadId`. Mọi câu trả lời lấy từ output (14,10 BRL cho
+  `order_id`; `logistics_provider` `carrier_loggi`; xung đột `delivered_at` → chọn shipment;
+  5 `evidence_ref`). Không dùng LLM.
+- Nhập case không tồn tại `L3A_MOCK_999`: stream kết thúc bằng
+  `RUN_ERROR: ValueError: unknown case L3A_MOCK_999`.
+
+![AG-UI: timeline điều tra L3A_MOCK_021, get_shipment ok sau 1 retry ở fault-rate 0.05](../../advanced/screenshots/07-agui-timeline-retry.jpg)
+
+![AG-UI: chat trả lời từ output trong cùng threadId](../../advanced/screenshots/08-agui-chat.jpg)
+
+![AG-UI: case không tồn tại kết thúc bằng RUN_ERROR](../../advanced/screenshots/09-agui-run-error.jpg)
+
+Hỗ trợ: cả hai bài bonus được viết cùng Claude Code (như mục 5). Ảnh demo được chụp bằng
 extension Claude trên trình duyệt Edge.

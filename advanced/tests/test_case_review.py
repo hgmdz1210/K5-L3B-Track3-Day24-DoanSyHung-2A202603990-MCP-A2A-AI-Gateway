@@ -21,11 +21,6 @@ UNLINKED = "ev_TEST_unlinked_bbbbbbbbbbbbbbbbbb"
 CASE = "L3A_TEST_001"
 
 
-@pytest.fixture
-def anyio_backend() -> str:
-    return "asyncio"
-
-
 def _event(event_type: str, actor: str, **extra: object) -> dict[str, object]:
     return {"schema_version": "day24-trace-event-v1", "event_id": "evt_test_000000000000",
             "case_id": CASE, "event_type": event_type,
