@@ -245,4 +245,51 @@ Bài là **mô phỏng**. Với mỗi phần, nêu một hệ quả cụ thể c
 
 ## 6. Bonus (nếu làm)
 
-Chưa làm bonus trong bản nộp này.
+### MCP Apps: màn hình duyệt case `case-review`
+
+Code ở [`advanced/`](../../advanced/README.md):
+- server [`advanced/case_review/server.py`](../../advanced/case_review/server.py);
+- UI [`advanced/case_review/review.html`](../../advanced/case_review/review.html);
+- test [`advanced/tests/test_case_review.py`](../../advanced/tests/test_case_review.py).
+
+Server dùng extension `mcp.server.apps.Apps` của gói `mcp` 2.3.0, **chỉ đọc** `outputs/` và
+`traces/trace.jsonl`, và chỉ ghi `review/flags.jsonl`.
+
+| Tiêu chí của đề | Cách đáp ứng | Bằng chứng |
+|---|---|---|
+| `review_case` có `_meta.ui.resourceUri`; `flag_case` có `visibility=["app"]` | `@apps.tool(resource_uri=..., visibility=["app"])` | `test_list_tools_declares_ui_metadata` |
+| `read_resource("ui://case-review/review.html")` trả HTML, MIME đúng | `apps.add_html_resource`, MIME `text/html;profile=mcp-app`; HTML tự chứa, không CDN, chỉ `textContent` | `test_read_resource_returns_self_contained_html` |
+| Phát hiện ref không có `tool_result_consumed` | `CaseStore.review` dựng map ref → actor từ trace **của đúng case**; ref thiếu actor vào `unlinked_refs` và hiện "không liên kết" | `test_review_case_detects_unlinked_evidence` (ref consumed ở case khác vẫn tính là không liên kết) |
+| `case_id` như `../secrets` bị từ chối | `CASE_ID_PATTERN` trước khi chạm file, cộng kiểm đường dẫn đã resolve nằm trong `outputs/` | `test_case_id_traversal_is_rejected` (5 biến thể) |
+| `flag_case` idempotent | Khoá `(case_id, reason_code)`; lần 2 trả `already_flagged=true`, không ghi thêm | `test_flag_case_is_idempotent` (3 lần gọi, 2 dòng); demo: bấm 2 lần, `flags.jsonl` có đúng 1 dòng |
+| Test client in-process | `async with Client(build_server(root)) as client` | 11 test, `pytest advanced/tests -q`: **11 passed** |
+| Demo trong host hỗ trợ MCP Apps | ext-apps `examples/basic-host` (cổng 8080) nối tới server qua Streamable HTTP (`--http --port 3001 --cors http://localhost:8080`) | ảnh bên dưới |
+
+**Demo** (host `basic-host`, dữ liệu là lần chạy `final`):
+- duyệt 3 case: 021 có xung đột nguồn, 007 là `insufficient_evidence`, 005 là case "không
+  chắc" ở mục 3.3. Case 021 gọi từ host; 007 và 005 mở bằng nút "Mở case khác", tức UI tự gọi
+  `tools/call` `review_case`;
+- đánh dấu 1 case: 021 với `DATA_CONFLICT_CHECK`.
+
+Mọi `evidence_ref` của 3 case đều có agent đã dùng (không có ref "không liên kết"), khớp với
+việc `CaseContext.fetch` emit `tool_result_consumed` cho mỗi evidence nhận được.
+
+![Case 021: kết luận, hoàn tiền, xung đột nguồn, evidence và agent đã dùng](../../advanced/screenshots/01-review-021-data-conflict.jpg)
+
+![Case 007: insufficient_evidence, 1 ref found=false do order-agent dùng](../../advanced/screenshots/02-review-007-insufficient-evidence.jpg)
+
+![Case 005: unavailable_order_paid, 245,66 BRL, bên chịu trách nhiệm platform](../../advanced/screenshots/03-review-005-unavailable.jpg)
+
+![Timeline trace của case 005: coordinator → order/refund/payment/policy agent](../../advanced/screenshots/04-timeline-005.jpg)
+
+![Đánh dấu case 021 với DATA_CONFLICT_CHECK](../../advanced/screenshots/05-flag-021.jpg)
+
+![Bấm lần 2: "Đã có cờ này từ trước (idempotent)"](../../advanced/screenshots/06-flag-021-idempotent.png)
+
+Lỗi phát hiện khi demo và đã sửa: khi chuyển từ case dài (021) sang case ngắn (007), khung
+iframe không co lại. Nguyên nhân là UI báo `size-changed` bằng `documentElement.scrollHeight`,
+giá trị này không nhỏ hơn chiều cao iframe hiện tại. Đã đổi sang đo `<main>`. Ảnh 02–04 chụp
+trước khi sửa, nhưng phần nội dung trong ảnh không bị ảnh hưởng.
+
+Hỗ trợ: phần bonus cũng được viết cùng Claude Code (như mục 5). Ảnh demo được chụp bằng
+extension Claude trên trình duyệt Edge.
